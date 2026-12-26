@@ -34,12 +34,6 @@ type Log struct {
 	osIsWin bool
 }
 
-type LogInfo struct {
-	Type    LogType
-	Prefix  string
-	Message string
-}
-
 func NewLog(prefix string) *Log {
 	return &Log{
 		Prefix:  prefix,
@@ -196,8 +190,8 @@ func (r *Log) ToString() string {
 		lf = "\r\n"
 	}
 	sb := strings.Builder{}
-	for _, v := range r.ln {
-		sb.Write([]byte(v.ToString() + lf))
+	for _, ln := range r.ln {
+		sb.Write([]byte(ln.ToString() + lf))
 	}
 	return sb.String()
 }
@@ -209,29 +203,10 @@ func (r *Log) ToStringRaw() string {
 		lf = "\r\n"
 	}
 	sb := strings.Builder{}
-	for _, v := range r.ln {
-		sb.Write([]byte(v.ToStringRaw() + lf))
+	for _, ln := range r.ln {
+		sb.Write([]byte(ln.ToStringRaw() + lf))
 	}
 	return sb.String()
-}
-
-// ToString return the messages as a carriage/return delimited string
-func (lni *LogInfo) ToString() string {
-	td := ""
-	if lni.Type != App {
-		td += string(lni.Type)
-		if lni.Prefix != "" {
-			td += "[" + lni.Prefix + "]"
-		}
-		td += DelimMsgType
-	}
-	td += lni.Message
-	return td
-}
-
-// ToStringRaw returns the current log info message without any prefix
-func (lni *LogInfo) ToStringRaw() string {
-	return lni.Message
 }
 
 // add new message to the message array

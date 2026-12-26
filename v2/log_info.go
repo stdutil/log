@@ -52,57 +52,55 @@ const (
 	MediaWeb
 )
 
-// String returns the log info details as string
+// String returns the formatted log message.
 func (lni LogInfo) String() string {
-	sb := strings.Builder{}
+	var sb strings.Builder
 
-	shouldHaveStyle := false
+	isConsole := lni.Media == MediaConsole
+	color := ""
+
 	switch lni.Type {
 	case Error:
-		shouldHaveStyle = true
+		color = errClr
 	case Fatal:
-		shouldHaveStyle = true
+		color = ftlClr
 	case Warn:
-		shouldHaveStyle = true
+		color = wrnClr
 	case Info:
-		shouldHaveStyle = true
+		color = infClr
 	case Success:
-		shouldHaveStyle = true
+		color = sucClr
 	}
 
+	// Log type.
 	if lni.Type != App {
-		if shouldHaveStyle && lni.Media == MediaConsole {
-			switch lni.Type {
-			case Error:
-				sb.WriteString(sgr(errClr))
-			case Fatal:
-				sb.WriteString(sgr(ftlClr))
-			case Warn:
-				sb.WriteString(sgr(wrnClr))
-			case Info:
-				sb.WriteString(sgr(infClr))
-			case Success:
-				sb.WriteString(sgr(sucClr))
-			}
+		if isConsole && color != "" {
+			sb.WriteString(sgr(color))
 		}
 
 		sb.WriteString(string(lni.Type))
 
-		// Reset
-		if shouldHaveStyle && lni.Media == MediaConsole {
+		if isConsole && color != "" {
 			sb.WriteString(sgr(rst))
 		}
-
-		if lni.Prefix != "" {
-			sb.WriteString("[")
-			sb.WriteString(lni.Prefix)
-			sb.WriteString("]")
-		}
-		sb.WriteString(`: `)
 	}
 
-	if lni.Format != FormatNone && lni.Media == MediaConsole {
-		var codes []string
+	// Optional prefix, regardless of log type.
+	if lni.Prefix != "" {
+		sb.WriteString("[")
+		sb.WriteString(lni.Prefix)
+		sb.WriteString("]")
+	}
+
+	// Message delimiter.
+	if lni.Type != App || lni.Prefix != "" {
+		sb.WriteString(": ")
+	}
+
+	// Font formatting.
+	var codes []string
+
+	if isConsole {
 		if lni.Format.Has(FormatBold) {
 			codes = append(codes, fmtBold)
 		}
@@ -112,14 +110,17 @@ func (lni LogInfo) String() string {
 		if lni.Format.Has(FormatUnderline) {
 			codes = append(codes, fmtUndr)
 		}
+
 		if len(codes) > 0 {
 			sb.WriteString(sgr(codes...))
 		}
 	}
 
+	// Message.
 	sb.WriteString(lni.Message)
 
-	if lni.Format != FormatNone && lni.Media == MediaConsole {
+	// Reset only when font formatting was applied.
+	if len(codes) > 0 {
 		sb.WriteString(sgr(rst))
 	}
 
@@ -128,9 +129,7 @@ func (lni LogInfo) String() string {
 
 // StringRaw returns the messages without any prefix or formatting
 func (lni LogInfo) StringRaw() string {
-	sb := strings.Builder{}
-	sb.WriteString(lni.Message)
-	return sb.String()
+	return lni.Message
 }
 
 func (f FontFormat) Has(flag FontFormat) bool {
@@ -142,4 +141,109 @@ func sgr(codes ...string) string {
 		return escStart + escEnd // ESC[m
 	}
 	return escStart + strings.Join(codes, ";") + escEnd
+}
+
+func ToLogInfo(msg string, media LogMedia) LogInfo {
+	raw := LogInfo{
+		Type:    App,
+		Media:   media,
+		Message: msg,
+	}
+
+	li := raw
+	rest := msg
+
+	// Identify the log type, with or without ANSI colors.
+	for _, entry := range []struct {
+		typ LogType
+		clr string
+	}{
+		{Info, infClr},
+		{Warn, wrnClr},
+		{Error, errClr},
+		{Fatal, ftlClr},
+		{Success, sucClr},
+	} {
+		header := string(entry.typ)
+
+		if media == MediaConsole {
+			styled := sgr(entry.clr) + header + sgr(rst)
+
+			if tail, found := strings.CutPrefix(rest, styled); found {
+				li.Type = entry.typ
+				rest = tail
+				break
+			}
+		}
+
+		if tail, found := strings.CutPrefix(rest, header); found {
+			li.Type = entry.typ
+			rest = tail
+			break
+		}
+	}
+
+	// Extract the optional prefix.
+	hasPrefix := strings.HasPrefix(rest, "[")
+
+	if hasPrefix {
+		pfx, tail, found := strings.Cut(rest[1:], "]")
+		if !found {
+			return raw
+		}
+
+		li.Prefix = pfx
+		rest = tail
+	}
+
+	// Remove the message delimiter.
+	if li.Type != App || hasPrefix {
+		tail, found := strings.CutPrefix(rest, ": ")
+		if !found {
+			return raw
+		}
+
+		rest = tail
+	}
+
+	// Extract ANSI font formatting.
+	if media == MediaConsole &&
+		strings.HasPrefix(rest, escStart) &&
+		strings.HasSuffix(rest, sgr(rst)) {
+
+		codes, body, found := strings.Cut(
+			rest[len(escStart):], escEnd,
+		)
+
+		if found {
+			format := FormatNone
+			valid := true
+
+			for _, code := range strings.Split(codes, ";") {
+				switch code {
+				case fmtBold:
+					format |= FormatBold
+				case fmtItal:
+					format |= FormatItalic
+				case fmtUndr:
+					format |= FormatUnderline
+				default:
+					valid = false
+				}
+			}
+
+			if valid {
+				if message, found := strings.CutSuffix(
+					body, sgr(rst),
+				); found {
+					li.Format = format
+					rest = message
+				}
+			}
+		}
+	}
+
+	li.Message = rest
+
+	return li
 }
